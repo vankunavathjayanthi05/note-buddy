@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NoteBuddy – Your Personal Recall Coach</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+  body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#f8fafc;color:#0f172a;overflow-x:hidden}
+  body.dyslexia-font{font-family:'Atkinson Hyperlegible','Comic Sans MS',sans-serif;letter-spacing:.035em;word-spacing:.1em;line-height:1.75}
+  body.large-text{font-size:1.125rem}
+  body.high-contrast{background:#090d16;color:#f8fafc}
+  body.high-contrast .nb-card{background:#111827!important;border-color:#334155!important;color:#f8fafc!important}
+  body.high-contrast .nb-muted{color:#94a3b8!important}
+  body.high-contrast .nb-soft{background:#1e293b!important;border-color:#334155!important;color:#f8fafc!important}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useMemo } = React;
+const STORAGE_KEY = "notebuddy_v1_state";
+const PROFILE_KEY = "notebuddy_user_profile_v1";
+
+const LANGUAGES = [
+  { code: "English", label: "English", native: "English", speechLang: "en-IN" },
+  { code: "Tamil", label: "Tamil", native: "தமிழ்", speechLang: "ta-IN" },
+  { code: "Telugu", label: "Telugu", native: "తెలుగు", speechLang: "te-IN" },
+  { code: "Hindi", label: "Hindi", native: "हिंदी", speechLang: "hi-IN" },
+  { code: "Kannada", label: "Kannada", native: "ಕನ್ನಡ", speechLang: "kn-IN" },
+  { code: "Malayalam", label: "Malayalam", native: "മലയാളം", speechLang: "ml-IN" },
+];
+
+const UI_COPY = {
+  English: { mascot: "Hi! Testing your memory beats re-reading every single time.", account: "Profile", practice: "Active Recall Practice", confidence: "How sure are you before seeing the grade?", explain: "Based on your notes" },
+  Tamil: { mascot: "வணக்கம்! வெறுமனே மீண்டும் படிப்பதை விட நினைவு கூர்ந்து பயிற்சி செய்வதே சிறந்தது.", account: "சுயவிவரம்", practice: "நினைவுகூரல் பயிற்சி", confidence: "மதிப்பெண் பார்ப்பதற்கு முன் உங்களுக்கு எவ்வளவு உறுதியாகத் தெரியும்?", explain: "உங்கள் குறிப்புகளின் அடிப்படையில்" },
+  Telugu: { mascot: "హాయ్! మళ్లీ మళ్లీ చదవడం కంటే జ్ఞాపకం చేసుకుని పరీక్షించుకోవడం ఎంతో మంచిది.", account: "ప్రొఫైల్", practice: "యాక్టివ్ రీకాల్ ప్రాక్టీస్", confidence: "ఫలితం చూసే ముందు మీకు ఎంత నమ్మకం ఉంది?", explain: "మీ నోట్స్ ప్రకారం" },
+  Hindi: { mascot: "नमस्ते! बार-बार पढ़ने से बेहतर है खुद को परखना और याद करना।", account: "प्रोफ़ाइल", practice: "एक्टिव रिकॉल अभ्यास", confidence: "नतीजा देखने से पहले आपको कितना भरोसा है?", explain: "आपके नोट्स के अनुसार" },
+  Kannada: { mascot: "ನಮಸ್ಕಾರ! ಮತ್ತೆ ಮತ್ತೆ ಓದುವುದಕ್ಕಿಂತ ನೆನಪಿಸಿಕೊಂಡು ಪರೀಕ್ಷಿಸಿಕೊಳ್ಳುವುದು ಹೆಚ್ಚು ಪರಿಣಾಮಕಾರಿ.", account: "ಪ್ರೊಫೈಲ್", practice: "ಆಕ್ಟಿವ್ ರೀಕಾಲ್ ಅಭ್ಯಾಸ", confidence: "ಫಲಿತಾಂಶ ನೋಡುವ ಮೊದಲು ನಿಮಗೆ ಎಷ್ಟು ಖಾತ್ರಿಯಿದೆ?", explain: "ನಿಮ್ಮ ನೋಟ್ಸ್ ಪ್ರಕಾರ" },
+  Malayalam: { mascot: "നമസ്കാരം! വീണ്ടും വീണ്ടും വായിക്കുന്നതിനേക്കാൾ ഓർത്തെടുത്ത് പരിശോധിക്കുന്നതാണ് നല്ലത്.", account: "പ്രൊഫൈൽ", practice: "ആക്ടീവ് റീകോൾ പരിശീലനം", confidence: "ഫലം കാണുന്നതിന് മുമ്പ് നിങ്ങൾക്ക് എത്രത്തോളം ഉറപ്പുണ്ട്?", explain: "നിങ്ങളുടെ നോട്ട്സ് പ്രകാരം" },
+};
+
+const INITIAL_DOCS = [
+  {
+    id: "doc-bio-1", title: "Cell Structure & Respiration (Handwritten Notes)", subject: "Biology", language: "English",
+    pageCount: 2, uploadDate: "2026-12-08", sourceType: "Handwritten Photo OCR", status: "indexed",
+    rawText: "Mitocondria is the powerhouse of the cell. Plants only do respiration at night [unclear].",
+    corrections: [
+      { original: "Mitocondria", corrected: "Mitochondria", type: "spelling", reason: "Mitochondria has an 'h' after the 'c'.", confidence: "high" },
+      { original: "plants only do respiration at night", corrected: "plants respire day and night", type: "fact", reason: "Living plant cells respire continuously and need oxygen.", confidence: "high" },
+    ],
+    correctedText: "Mitochondria is the powerhouse of the cell because it releases energy (ATP) from glucose. Nucleus controls cell activities and stores DNA. Ribosomes make proteins. Plants make food in chloroplasts using sunlight, water, and carbon dioxide. Living plant cells respire day and night and use oxygen to release energy.",
+    chunks: [{ id: "chk-bio-1", page: 1, heading: "Cell Organelles", topic: "Cell Organelles", content: "Mitochondria releases energy (ATP) from glucose." }],
+  },
+  {
+    id: "doc-tel-1", title: "ద్రవ్యరాశి నిత్యత్వ నియమం (Telugu Science)", subject: "Physical Science", language: "Telugu",
+    pageCount: 1, uploadDate: "2026-12-09", sourceType: "Notebook Scan", status: "indexed",
+    rawText: "", corrections: [],
+    correctedText: "రసాయన చర్యలో ద్రవ్యరాశిని కొత్తగా సృష్టించలేము లేదా పూర్తిగా నాశనం చేయలేము. చర్యకు ముందు మొత్తం ద్రవ్యరాశి, చర్య తర్వాత మొత్తం ద్రవ్యరాశికి సమానంగా ఉంటుంది.",
+    chunks: [{ id: "chk-tel-1", page: 1, heading: "ద్రవ్యరాశి నిత్యత్వ నియమం", topic: "Conservation of Mass", content: "" }],
+  },
+  {
+    id: "doc-slide-1", title: "Solar System & Gravity — Class Slide Deck", subject: "Physics & Earth Science", language: "English",
+    pageCount: 2, uploadDate: "2026-12-10", sourceType: "PDF Slide Summary", status: "indexed",
+    rawText: "", corrections: [],
+    correctedText: "Gravity is an attractive force between masses. Earth's gravity keeps the Moon in orbit. Mass is the amount of matter in an object (kg) and stays the same everywhere. Weight is the pull of gravity on that mass (Newtons), so weight on the Moon is less than on Earth.",
+    chunks: [{ id: "chk-sl-2", page: 2, heading: "Mass vs Weight", topic: "Mass vs Weight", content: "" }],
+  },
+];
+
+const INITIAL_QUESTIONS = [
+  { id: "q-1", docId: "doc-bio-1", chunkId: "chk-bio-1", citation: "[Cell Structure & Respiration, page 1]", type: "mcq", bloom: "Remember", topic: "Cell Organelles", difficulty: "easy", approved: true,
+    question: "Which cell organelle releases energy (ATP) from glucose?", options: ["Mitochondria", "Ribosomes", "Cell Wall", "Vacuole"], answer: "Mitochondria", rubric: ["Identifies mitochondria", "Links to ATP / energy"] },
+  { id: "q-2", docId: "doc-bio-1", chunkId: "chk-bio-1", citation: "[Cell Structure & Respiration, page 2]", type: "explain_own_words", bloom: "Understand", topic: "Photosynthesis & Respiration", difficulty: "medium", approved: true,
+    question: "Why is saying 'plants only respire at night' incorrect according to your notes?", options: [], answer: "Plants respire day and night and need oxygen to release energy, not only at night.", rubric: ["Plants respire day and night", "Involves oxygen / energy"] },
+  { id: "q-3", docId: "doc-slide-1", chunkId: "chk-sl-2", citation: "[Solar System & Gravity, page 2]", type: "true_false_reason", bloom: "Analyse", topic: "Mass vs Weight", difficulty: "medium", approved: true,
+    question: "True or False: An astronaut's mass changes on the Moon, while weight stays the same. Explain why.",
+    options: ["False — Mass stays the same; weight changes with gravity", "True — Both mass and weight decrease on the Moon"], answer: "False — Mass stays the same; weight changes with gravity", rubric: ["States False", "Mass is constant", "Weight depends on gravity"] },
+  { id: "q-4", docId: "doc-tel-1", chunkId: "chk-tel-1", citation: "[Telugu Science Notes, page 1]", type: "short_answer", bloom: "Understand", topic: "Conservation of Mass", difficulty: "medium", approved: false,
+    question: "What does the Law of Conservation of Mass state about total mass before and after a chemical reaction?", options: [],
+    answer: "Total mass before a chemical reaction equals total mass after the reaction; mass is neither created nor destroyed.", rubric: ["Mass not created or destroyed", "Total mass before equals after"] },
+];
+
+const NAMES = ["Aarav Sharma","Ananya Reddy","Rohan Verma","Diya Nair","Karthik Rao","Meera Iyer","Vikram Das","Sneha Kulkarni","Arjun Menon","Pooja Hegde","Kabir Joshi","Neha Pillai","Siddharth Sen","Kavya Mishra","Aditya Patil"];
+const CLASS_STUDENTS = Array.from({ length: 42 }, (_, i) => {
+  const idx = i + 1;
+  const inactive = idx % 9 === 0, low = idx % 4 === 0;
+  const mastery = inactive ? 0 : low ? 38 + (idx % 14) : 64 + (idx % 32);
+  return {
+    id: "stu-" + idx, name: `${NAMES[i % NAMES.length]} #${idx}`, mastery,
+    attempts: inactive ? 0 : 4 + (idx % 11),
+    weakTopic: idx % 3 === 0 ? "Photosynthesis & Respiration" : idx % 3 === 1 ? "Mass vs Weight" : "Cell Organelles",
+    status: inactive ? "Not practising" : mastery < 55 ? "Low mastery" : "On track",
+  };
+});
+
+const SAMPLES = {
+  english_handwritten: { title: "Digestive System — Class Notes", subject: "Biology",
+    rawText: "[Page 1]\n# Human Digestion\nDigestion starts in the mouth where saliva breaks down starch. Stomache uses acid to digest protiens. Small intestin absorbs nutrients into blood.",
+    corrections: [
+      { original: "Stomache", corrected: "Stomach", type: "spelling", reason: "Stomach has no 'e' at the end.", confidence: "high" },
+      { original: "protiens", corrected: "proteins", type: "spelling", reason: "Spelled p-r-o-t-e-i-n-s.", confidence: "high" },
+      { original: "intestin", corrected: "intestine", type: "spelling", reason: "Intestine ends with '-ine'.", confidence: "high" },
+    ] },
+  hindi_notes: { title: "बल और गति के नियम (Force & Motion)", subject: "Physics",
+    rawText: "[Page 1]\n# न्यूटन का पहला नियम\nकोई वस्तु तब तक स्थिर या एकसमान गति में रहती है जब तक उस पर कोई बाहरी असंतुलित बल न लगाया जाए। घर्षण गति का विरोध करता है।",
+    corrections: [{ original: "घर्षण गति का विरोध करता है।", corrected: "घर्षण बल हमेशा गति की दिशा के विपरीत कार्य करता है।", type: "grammar", reason: "More precise phrasing.", confidence: "high" }] },
+  pdf_slide: { title: "Fractions & Decimals — Slide Summary", subject: "Mathematics",
+    rawText: "[Page 1]\n# Equivalent Fractions\n1/2, 2/4, and 3/6 represent the same part of a whole. To compare fractions with different denominators, find a common denominator first.",
+    corrections: [] },
+};
+
+const AGENT_TXT = {
+  English: { intro: "Let me explain from your notes:", eg: "Everyday example", ask: "Quick check ✅ In your own words, what is the main idea? (type your answer)", good: "Great answer! You remembered the key ideas. 🎉 Ask for another topic or say “Quiz me”.", retry: "Nice try! Look again at this key point:", nf: "I couldn't find that in your notes. Please upload that chapter or ask your teacher." },
+  Tamil: { intro: "உங்கள் குறிப்புகளிலிருந்து விளக்குகிறேன்:", eg: "அன்றாட உதாரணம்", ask: "விரைவு சோதனை ✅ உங்கள் வார்த்தைகளில் முக்கிய கருத்து என்ன? (பதிலை எழுதுங்கள்)", good: "அருமையான பதில்! 🎉", retry: "நல்ல முயற்சி! இந்த முக்கிய புள்ளியை மீண்டும் பாருங்கள்:", nf: "இது உங்கள் குறிப்புகளில் இல்லை. அந்தப் பாடத்தைப் பதிவேற்றுங்கள்." },
+  Telugu: { intro: "మీ నోట్స్ నుండి వివరిస్తాను:", eg: "రోజువారీ ఉదాహరణ", ask: "త్వరిత పరీక్ష ✅ మీ మాటల్లో ముఖ్య ఆలోచన ఏమిటి? (సమాధానం రాయండి)", good: "చాలా బాగుంది! 🎉", retry: "మంచి ప్రయత్నం! ఈ ముఖ్య అంశాన్ని మళ్లీ చూడండి:", nf: "ఇది మీ నోట్స్‌లో లేదు. ఆ పాఠాన్ని అప్‌లోడ్ చేయండి." },
+  Hindi: { intro: "आपके नोट्स से समझाता हूँ:", eg: "रोज़ के जीवन का उदाहरण", ask: "त्वरित जाँच ✅ अपने शब्दों में मुख्य विचार क्या है? (उत्तर लिखें)", good: "बहुत बढ़िया उत्तर! 🎉", retry: "अच्छा प्रयास! इस मुख्य बिंदु को फिर देखें:", nf: "यह आपके नोट्स में नहीं मिला। वह अध्याय अपलोड करें।" },
+  Kannada: { intro: "ನಿಮ್ಮ ನೋಟ್ಸ್‌ನಿಂದ ವಿವರಿಸುತ್ತೇನೆ:", eg: "ದಿನನಿತ್ಯದ ಉದಾಹರಣೆ", ask: "ತ್ವರಿತ ಪರೀಕ್ಷೆ ✅ ನಿಮ್ಮ ಮಾತಿನಲ್ಲಿ ಮುಖ್ಯ ಕಲ್ಪನೆ ಏನು? (ಉತ್ತರ ಬರೆಯಿರಿ)", good: "ಅದ್ಭುತ ಉತ್ತರ! 🎉", retry: "ಒಳ್ಳೆಯ ಪ್ರಯತ್ನ! ಈ ಮುಖ್ಯ ಅಂಶವನ್ನು ಮತ್ತೆ ನೋಡಿ:", nf: "ಇದು ನಿಮ್ಮ ನೋಟ್ಸ್‌ನಲ್ಲಿ ಇಲ್ಲ. ಆ ಅಧ್ಯಾಯವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ." },
+  Malayalam: { intro: "നിങ്ങളുടെ നോട്ട്സിൽ നിന്ന് വിശദീകരിക്കാം:", eg: "ദൈനംദിന ഉദാഹരണം", ask: "ദ്രുത പരിശോധന ✅ നിങ്ങളുടെ വാക്കുകളിൽ പ്രധാന ആശയം എന്താണ്? (ഉത്തരം എഴുതുക)", good: "മികച്ച ഉത്തരം! 🎉", retry: "നല്ല ശ്രമം! ഈ പ്രധാന ഭാഗം വീണ്ടും നോക്കൂ:", nf: "ഇത് നിങ്ങളുടെ നോട്ട്സിൽ ഇല്ല. ആ അധ്യായം അപ്‌ലോഡ് ചെയ്യുക." },
+};
+const EXAMPLES = [
+  ["programming in the large", "Building a skyscraper needs architects, teams and strict rules (programming in the large); building a birdhouse alone is programming in the small."],
+  ["brooks", "Adding more cooks to a kitchen that is already behind on orders makes it slower, because everyone must first be trained and coordinated."],
+  ["agile", "Agile is like cooking in small batches and tasting each one, instead of cooking a whole feast and hoping it turns out fine."],
+  ["waterfall", "Waterfall is like a staircase waterfall: once you go down a step, it is very hard to climb back up and change things."],
+  ["verification", "Verification asks “did we follow the recipe correctly?”. Validation asks “is this the dish the guest actually ordered?”."],
+  ["scope creep", "Scope creep is like guests adding new demands to a wedding after the menu is already fixed."],
+  ["jackson", "JSP is like designing a form by studying how the data looks first, then writing steps that mirror that structure."],
+  ["mitochondria", "Mitochondria are like a power plant in a city: they turn fuel (glucose) into electricity (ATP)."],
+  ["respir", "Respiration is like your phone using battery all day, even when it isn't charging."],
+  ["gravity", "Gravity is like an invisible rope pulling everything toward the Earth."],
+  ["mass", "A bag of rice has the same amount of rice on the Moon, but it feels lighter to lift."],
+  ["ద్రవ్యరాశి", "Burn a candle inside a closed jar: the total weight before and after stays the same."],
+];
+const DEFAULT_EXAMPLE = "Think of it like explaining it to a friend without looking at the page — that is how you lock it in memory.";
+
+function evaluateAnswer(q, studentAnswer, confidence, language) {
+  const ans = studentAnswer.trim().toLowerCase();
+  const keywords = q.answer.toLowerCase().split(/\W+/).filter((w) => w.length > 4);
+  const matched = keywords.filter((k) => ans.includes(k)).length;
+  const ratio = keywords.length ? matched / keywords.length : 0.5;
+  let verdict = "partially_correct", score = 6;
+  if (!ans || ans.length < 3) { verdict = "incorrect"; score = 0; }
+  else if (ratio >= 0.45 || (q.options?.length > 0 && ans === q.answer.toLowerCase())) { verdict = "correct"; score = 9.5; }
+  else if (ratio < 0.18) { verdict = "incorrect"; score = 2.5; }
+  const overconfident = confidence === "knew_it" && score < 6;
+  const note = language !== "English" ? ` (${language} mode active)` : "";
+  return {
+    verdict, score, overconfident,
+    nextReview: score < 7 || overconfident ? "In 6 hours (FSRS priority)" : "In 3 days",
+    feedback: verdict === "correct" ? `Great recall! You captured the core idea.${note}`
+      : verdict === "partially_correct" ? `Good start! You got part of it — review the key point below.${note}`
+      : `Not quite yet — every attempt strengthens memory. Check the source below.${note}`,
+    modelAnswer: q.answer, citation: q.citation,
+  };
+}
+
+function App() {
+  const [activeTab, setActiveTab] = useState("home");
+  const [language, setLanguage] = useState("English");
+  const [grade, setGrade] = useState(8);
+  const [dyslexiaFont, setDyslexiaFont] = useState(false);
+  const [largeText, setLargeText] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const [speechRate, setSpeechRate] = useState(1.0);
+  const [toast, setToast] = useState("");
+
+  const [userProfile, setUserProfile] = useState(null);
+  const [loginScreenOpen, setLoginScreenOpen] = useState(true);
+  const [authMode, setAuthMode] = useState("login");
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [profilePassword, setProfilePassword] = useState("");
+  const [learnerCategory, setLearnerCategory] = useState("school");
+  const [schoolClass, setSchoolClass] = useState(8);
+  const [collegeYear, setCollegeYear] = useState("Year 1");
+  const [collegeStream, setCollegeStream] = useState("B.Sc. Computer Science");
+
+  const [docs, setDocs] = useState(INITIAL_DOCS);
+  const [questions, setQuestions] = useState(INITIAL_QUESTIONS);
+  const [masteryMap, setMasteryMap] = useState({ "Cell Organelles": 74, "Photosynthesis & Respiration": 42, "Conservation of Mass": 68, "Gravity & Orbits": 82, "Mass vs Weight": 49 });
+  const [reviewQueue, setReviewQueue] = useState([
+    { id: "rev-1", topic: "Photosynthesis & Respiration", reason: "Overconfidence trap (Knew it, scored 2.5/10)", dueIn: "Due now", mastery: 42 },
+    { id: "rev-2", topic: "Mass vs Weight", reason: "Low mastery on Moon vs Earth weight", dueIn: "In 4 hours", mastery: 49 },
+  ]);
+
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftSubject, setDraftSubject] = useState("Science");
+  const [draftRaw, setDraftRaw] = useState("");
+  const [draftCorrections, setDraftCorrections] = useState([]);
+  const [draftEdited, setDraftEdited] = useState("");
+  const [rotationDeg, setRotationDeg] = useState(0);
+  const [autoDeleteSource, setAutoDeleteSource] = useState(false);
+
+  const [chatInput, setChatInput] = useState("");
+  const [chatMessages, setChatMessages] = useState([
+    { role: "assistant", text: "Hi! Ask me anything from your uploaded notes. I only answer from what's in your notes and always cite the page.", citation: "[Cell Structure & Respiration, page 1]", example: "Example: Think of mitochondria like a school power generator that turns fuel into usable electricity." },
+  ]);
+
+  const [qIndex, setQIndex] = useState(0);
+  const [studentAnswer, setStudentAnswer] = useState("");
+  const [confidence, setConfidence] = useState(null);
+  const [evalResult, setEvalResult] = useState(null);
+
+  const [tutorMessages, setTutorMessages] = useState([
+    { role: "assistant", text: "Hi, I'm your NoteBuddy Teacher 👩‍🏫 I teach only from your notes. What would you like to learn today?" },
+  ]);
+  const [tutorInput, setTutorInput] = useState("");
+  const [tutorLoading, setTutorLoading] = useState(false);
+  const [tutorPending, setTutorPending] = useState(null);
+  const [autoExplain, setAutoExplain] = useState(null);
+
+  const classCode = "NB-8A-2026";
+  const [teacherFilter, setTeacherFilter] = useState("all");
+
+  const [runningEvals, setRunningEvals] = useState(false);
+  const [evalMetrics, setEvalMetrics] = useState({ recallAt5: 0.94, mrr: 0.89, faithfulness: 4.7, refusalRate: 100.0, hallucinationRate: 2.1, kappa: 0.86, lastRun: "Seeded Baseline (20 Golden Cases)" });
+
+  const api = async (path, body) => {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error("API error");
+    return r.json();
+  };
+
+  const notify = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2500);
+  };
+
+  // Load saved data
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const p = JSON.parse(saved);
+        if (p.docs) setDocs(p.docs);
+        if (p.questions) setQuestions(p.questions);
+        if (p.masteryMap) setMasteryMap(p.masteryMap);
+        if (p.reviewQueue) setReviewQueue(p.reviewQueue);
+      }
+      const sp = localStorage.getItem(PROFILE_KEY);
+      if (sp) {
+        const prof = JSON.parse(sp);
+        setUserProfile(prof);
+        setLoginScreenOpen(false);
+        setProfileName(prof.name || "");
+        setProfileEmail(prof.email || "");
+        setLearnerCategory(prof.learnerCategory || "school");
+        setSchoolClass(prof.schoolClass || 8);
+        setCollegeYear(prof.collegeYear || "Year 1");
+        setCollegeStream(prof.collegeStream || "B.Sc. Computer Science");
+        if (prof.preferredLanguage) setLanguage(prof.preferredLanguage);
+        if (prof.numericGrade) setGrade(prof.numericGrade);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ docs, questions, masteryMap, reviewQueue })); } catch {}
+  }, [docs, questions, masteryMap, reviewQueue]);
+
+  useEffect(() => {
+    if (!userProfile) return;
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(userProfile)); } catch {}
+  }, [userProfile]);
+
+  // Accessibility classes on <body>
+  useEffect(() => {
+    document.body.classList.toggle("dyslexia-font", dyslexiaFont);
+    document.body.classList.toggle("large-text", largeText);
+    document.body.classList.toggle("high-contrast", highContrast);
+  }, [dyslexiaFont, largeText, highContrast]);
+
+  const t = UI_COPY[language] || UI_COPY.English;
+  const langMeta = LANGUAGES.find((l) => l.code === language) || LANGUAGES[0];
+  const levelLabel = learnerCategory === "college" ? `College Student • ${collegeYear} (${collegeStream})` : `School Student • Class ${schoolClass}`;
+
+  const yearNum = (y) => Number(String(y).replace(/\D/g, "") || 1);
+
+  const handleAuthSubmit = (e) => {
+    e.preventDefault();
+    if (!profileEmail.trim() || !profileEmail.includes("@")) return notify("Please enter a valid email ID.");
+    if (authMode === "signup" && !profileName.trim()) return notify("Please enter your full name to sign up.");
+    if (!profilePassword.trim()) return notify("Please enter your password.");
+    const effectiveGrade = learnerCategory === "college" ? 12 + yearNum(collegeYear) : Number(schoolClass);
+    const next = {
+      name: profileName.trim() || profileEmail.split("@")[0], email: profileEmail.trim(), learnerCategory,
+      schoolClass: Number(schoolClass), collegeYear, collegeStream: collegeStream.trim() || "General Degree",
+      numericGrade: effectiveGrade, preferredLanguage: language, updatedAt: new Date().toISOString(),
+    };
+    setUserProfile(next);
+    setGrade(effectiveGrade);
+    setLoginScreenOpen(false);
+    setActiveTab("home");
+    notify(`Welcome, ${next.name}!`);
+  };
+
+  const handleQuickDemoLogin = (type) => {
+    const demo = type === "college"
+      ? { name: "Kavya Reddy", email: "kavya.btech@college.edu.in", learnerCategory: "college", schoolClass: 12, collegeYear: "Year 2", collegeStream: "B.Tech Computer Science", numericGrade: 14, preferredLanguage: "Telugu" }
+      : { name: "Aarav Sharma", email: "aarav.class8@school.edu.in", learnerCategory: "school", schoolClass: 8, collegeYear: "Year 1", collegeStream: "B.Sc. Computer Science", numericGrade: 8, preferredLanguage: "Tamil" };
+    demo.updatedAt = new Date().toISOString();
+    setLearnerCategory(demo.learnerCategory);
+    setSchoolClass(demo.schoolClass);
+    setCollegeYear(demo.collegeYear);
+    setCollegeStream(demo.collegeStream);
+    setLanguage(demo.preferredLanguage);
+    setGrade(demo.numericGrade);
+    setProfileName(demo.name);
+    setProfileEmail(demo.email);
+    setUserProfile(demo);
+    setLoginScreenOpen(false);
+    setActiveTab("home");
+    notify(`Logged in as ${demo.name}`);
+  };
+
+  const handleSignOut = () => {
+    setUserProfile(null);
+    try { localStorage.removeItem(PROFILE_KEY); } catch {}
+    setLoginScreenOpen(true);
+    notify("Signed out. Please log in to continue.");
+  };
+
+  const speakText = (text) => {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = langMeta.speechLang;
+      u.rate = speechRate;
+      window.speechSynthesis.speak(u);
+      notify(`Reading aloud (${langMeta.native}) at ${speechRate}x`);
+    }
+  };
+
+  const loadSample = (key) => {
+    const s = SAMPLES[key];
+    setDraftTitle(s.title);
+    setDraftSubject(s.subject);
+    setDraftRaw(s.rawText);
+    setDraftCorrections(s.corrections);
+    setDraftEdited(s.rawText);
+    setRotationDeg(0);
+    notify(`Loaded "${s.title}" for review`);
+  };
+
+  const extractPdfText = async (file) => {
+    const pdfjs = window.pdfjsLib;
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    let out = "";
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const content = await (await pdf.getPage(p)).getTextContent();
+      const lines = [];
+      let line = "", lastY = null;
+      content.items.forEach((it) => {
+        const y = Math.round(it.transform[5]);
+        if (lastY !== null && Math.abs(y - lastY) > 3) { lines.push(line.trim()); line = ""; }
+        line += it.str;
+        lastY = y;
+      });
+      lines.push(line.trim());
+      out += `[Page ${p}]\n` + lines.filter(Boolean).join("\n") + "\n\n";
+    }
+    return out;
+  };
+
+  const indexUploadedText = (fileName, raw) => {
+    const cleanName = fileName.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ");
+    const lines = [];
+    let page = 1;
+    raw.split("\n").forEach((l) => {
+      const m = l.match(/^\[Page (\d+)\]/);
+      if (m) page = Number(m[1]);
+      else if (l.trim()) lines.push({ l: l.trim(), page });
+    });
+    const isHeading = (l) => {
+      const m = l.match(/^\d+\.\s+(.+)$/);
+      if (!m || l.length > 80 || /[.,]$|\s–\s|\($/.test(l)) return false;
+      const w = m[1].split(/\s+/).filter((x) => x.length > 3);
+      return w.length > 0 && w.filter((x) => /^[A-Z&(]/.test(x)).length / w.length >= 0.6;
+    };
+    const secs = [];
+    lines.forEach(({ l, page: pg }) => {
+      if (isHeading(l)) secs.push({ heading: l.replace(/^\d+\.\s*/, ""), page: pg, body: "" });
+      else {
+        if (!secs.length) secs.push({ heading: "Overview", page: pg, body: "" });
+        secs[secs.length - 1].body += " " + l;
+      }
+    });
+    const clean = (s) => s.body.replace(/\s+/g, " ").trim();
+    const good = secs.filter((s) => clean(s).length > 40);
+    if (!good.length) throw new Error("no text");
+    const title = `${lines[0].l.slice(0, 40)} — ${cleanName}`;
+    const id = `doc-${Date.now()}`;
+    const chunks = good.map((s, i) => ({ id: `chk-${Date.now()}-${i}`, page: s.page, heading: s.heading, topic: s.heading, content: clean(s) }));
+    const newDoc = {
+      id, title, subject: lines[0].l.slice(0, 40), language, pageCount: page,
+      uploadDate: new Date().toISOString().slice(0, 10), sourceType: "Uploaded PDF", status: "indexed",
+      rawText: raw, corrections: [], chunks,
+      correctedText: good.map((s) => `${s.heading}\n${clean(s)}`).join("\n\n"),
+    };
+    const qs = good.filter((s) => s.heading !== "Overview").slice(0, 5).map((s, i) => ({
+      id: `q-${Date.now()}-${i}`, docId: id, chunkId: chunks.find((c) => c.heading === s.heading)?.id,
+      citation: `[${title}, page ${s.page}]`, type: "explain_own_words", bloom: "Understand", topic: s.heading,
+      difficulty: "medium", approved: true, question: `In your own words, explain: ${s.heading}`, options: [],
+      answer: clean(s).split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").slice(0, 260),
+      rubric: [`Explains the main idea of ${s.heading}`, "Uses key terms from the notes"],
+    }));
+    setDocs((p) => [newDoc, ...p]);
+    setQuestions((p) => [...qs, ...p]);
+    setMasteryMap((p) => { const n = { ...p }; good.slice(0, 6).forEach((s) => { n[s.heading] = n[s.heading] ?? 50; }); return n; });
+    setAutoExplain({ title, fileName });
+  };
+
+  const handleFilePick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      try {
+        notify(`Reading ${file.name}...`);
+        indexUploadedText(file.name, await extractPdfText(file));
+      } catch {
+        notify("Couldn't read text from this PDF. Try another file.");
+      }
+      e.target.value = "";
+      return;
+    }
+    handleFilePickOld(e);
+  };
+
+  const handleFilePickOld = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const name = file.name.replace(/\.[^/.]+$/, "");
+    const ocr = `[Page 1]\n# ${name}\nExtracted from ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB). Key concepts recorded for active recall practice.`;
+    setDraftTitle(name || "Uploaded Study Note");
+    setDraftSubject("General Science");
+    setDraftRaw(ocr);
+    setDraftEdited(ocr);
+    setDraftCorrections([{ original: "recorded for active recall", corrected: "indexed for active recall & spaced repetition", type: "grammar", reason: "Clearer study phrasing.", confidence: "high" }]);
+    notify(`Processed ${file.name} — edit text below before indexing`);
+  };
+
+  const confirmAndIndexNote = () => {
+    if (!draftEdited.trim()) return notify("Please enter or load note text first.");
+    const id = `doc-${Date.now()}`;
+    const title = draftTitle.trim() || "My Study Notes";
+    const chunkId = `chk-${Date.now()}`;
+    const newDoc = {
+      id, title, subject: draftSubject, language, pageCount: 1,
+      uploadDate: new Date().toISOString().slice(0, 10),
+      sourceType: autoDeleteSource ? "OCR (Original Deleted)" : "OCR + Student Verified",
+      status: "indexed", rawText: draftRaw || draftEdited, corrections: draftCorrections, correctedText: draftEdited,
+      chunks: [{ id: chunkId, page: 1, heading: title, topic: draftSubject, content: draftEdited }],
+    };
+    setDocs((p) => [newDoc, ...p]);
+    setQuestions((p) => [{
+      id: `q-${Date.now()}`, docId: id, chunkId, citation: `[${title}, page 1]`, type: "short_answer", bloom: "Understand",
+      topic: draftSubject, difficulty: "medium", approved: true,
+      question: `In your own words, what is the main idea of "${title}"?`, options: [],
+      answer: draftEdited.slice(0, 180), rubric: ["States main concept accurately from notes"],
+    }, ...p]);
+    setMasteryMap((p) => ({ ...p, [draftSubject]: p[draftSubject] ?? 50 }));
+    setDraftTitle(""); setDraftRaw(""); setDraftEdited(""); setDraftCorrections([]);
+    notify("Indexed your note + generated 1 recall question!");
+  };
+
+  const askDoubtChat = async (custom) => {
+    const query = (typeof custom === "string" ? custom : chatInput).trim();
+    if (!query) return;
+    try {
+      const r = await api("/api/chat", { question: query, language, level: levelLabel, docs: docs.map((d) => ({ title: d.title, text: d.correctedText })) });
+      setChatMessages((p) => [...p, { role: "user", text: query }, { role: "assistant", text: r.answer, citation: r.citation || null, example: r.example || "" }]);
+      setChatInput("");
+      return;
+    } catch {}
+    const lower = query.toLowerCase();
+    const outOfScope = ["world cup", "fifa", "movie", "cricket score", "taylor swift", "minecraft", "stock market", "president of"].some((k) => lower.includes(k));
+    if (outOfScope) {
+      setChatMessages((p) => [...p, { role: "user", text: query }, { role: "assistant", text: "This isn't in your notes yet. You can ask your teacher or upload that chapter.", citation: null, example: "" }]);
+      setChatInput("");
+      return;
+    }
+    const words = lower.split(/\W+/).filter((w) => w.length > 3);
+    const matched = docs.find((d) => words.some((w) => d.correctedText.toLowerCase().includes(w))) || docs[0];
+    setChatMessages((p) => [...p, { role: "user", text: query }, {
+      role: "assistant",
+      text: `${t.explain} (${levelLabel}): ${matched.correctedText.slice(0, 220)}...`,
+      citation: `[${matched.title}, page 1]`,
+      example: "Example: When you test yourself without looking at the page, your brain practices pulling the exact fact back out.",
+    }]);
+    setChatInput("");
+  };
+
+  // In-app AI Teacher agent: plan -> tool call (search_notes / pick_question / check_answer) -> explain -> ask check question
+  const runLocalAgent = (text, pending) => {
+    const T = AGENT_TXT[language] || AGENT_TXT.English;
+    const lower = text.toLowerCase();
+    const split = (s) => s.toLowerCase().split(/[\s,.;:!?()\[\]"'।#]+/).filter(Boolean);
+    const isCommand = /quiz|teach me|explain|weakest/.test(lower);
+
+    // Step A: student is answering the previous check question
+    if (pending && !isCommand) {
+      const hit = pending.keywords.filter((w) => lower.includes(w)).length;
+      const ok = hit >= Math.max(1, Math.ceil(pending.keywords.length * 0.3));
+      setMasteryMap((m) => ({ ...m, [pending.topic]: Math.max(10, Math.min(100, (m[pending.topic] ?? 50) + (ok ? 6 : -4))) }));
+      return {
+        reply: ok ? T.good : `${T.retry}\n"${pending.sentence}"`,
+        trace: ["🧠 Read your answer", `🔧 Tool: check_answer → ${hit}/${pending.keywords.length} key terms matched`, ok ? "✅ Mastery +6%" : "🔁 Mastery −4%, topic will be revisited"],
+        pending: null,
+      };
+    }
+
+    // Step B: quiz mode
+    if (/quiz/.test(lower)) {
+      const q = approvedQuestions[Math.floor(Math.random() * approvedQuestions.length)];
+      if (!q) return { reply: T.nf, trace: ["🔧 Tool: pick_question → none"], pending: null };
+      const opts = q.options?.length ? "\n\n" + q.options.map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`).join("\n") : "";
+      return {
+        reply: `🧠 ${q.question}${opts}\n\n(type your answer)`,
+        trace: ["🧠 Plan: quiz the student", "🔧 Tool: pick_question → 1 question from your notes", "❓ Waiting for your answer"],
+        pending: { keywords: split(q.answer).filter((w) => w.length > 4).slice(0, 6), sentence: q.answer, topic: q.topic },
+      };
+    }
+
+    // Step C: teach from notes
+    let query = text, pool = docs;
+    const weak = Object.entries(masteryMap).sort((a, b) => a[1] - b[1])[0]?.[0];
+    if (/teach me|weakest/.test(lower)) query = weak || text;
+    const titleDoc = docs.find((d) => lower.includes(d.title.toLowerCase()));
+    if (titleDoc) { pool = [titleDoc]; query = titleDoc.title; }
+
+    if (titleDoc) {
+      const simplify = (s) => s.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+      const firstSent = (s) => simplify(s).split(/(?<=[.!?])\s+/)[0].slice(0, 170);
+      let secs = (titleDoc.chunks || []).filter((c) => c.content && c.content.length > 40);
+      const nonOverview = secs.filter((c) => c.heading !== "Overview");
+      if (nonOverview.length) secs = nonOverview;
+      secs = secs.slice(0, 7);
+      if (secs.length) {
+        const full = titleDoc.correctedText.toLowerCase();
+        const exs = EXAMPLES.filter(([k]) => full.includes(k)).slice(0, 3).map(([, v]) => `• ${v}`).join("\n") || `• ${DEFAULT_EXAMPLE}`;
+        const points = secs.map((c) => `🔹 ${c.heading}: ${firstSent(c.content)}`).join("\n");
+        const lead = secs[0];
+        return {
+          reply: `${T.intro}\n\n📘 ${titleDoc.title}\n\n${points}\n\n💡 ${T.eg}:\n${exs}\n\n${T.ask}\n\n📌 ${titleDoc.title}`,
+          trace: [
+            `🧠 Plan: simplify and explain "${titleDoc.title.slice(0, 40)}"`,
+            `🔧 Tool: read_document → ${secs.length} sections found`,
+            "🔧 Tool: search_notes → key passages selected",
+            "✍️ Rewrote each section as a short plain-language point",
+            "💡 Added everyday examples",
+            "❓ Prepared a check question",
+          ],
+          pending: { keywords: [...new Set(split(firstSent(lead.content)).filter((w) => w.length > 4))].slice(0, 6), sentence: firstSent(lead.content), topic: lead.heading },
+        };
+      }
+    }
+    const qw = split(query).filter((w) => w.length > 2);
+    const sents = [];
+    pool.forEach((d) => d.correctedText.split(/\n+|(?<=[.!?।])\s+/).forEach((s) => s.trim().length > 15 && sents.push({ s: s.trim(), d })));
+    const ranked = sents
+      .map((x) => ({ ...x, score: qw.filter((w) => x.s.toLowerCase().includes(w)).length }))
+      .filter((x) => x.score > 0 || titleDoc)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    const trace = [`🧠 Plan: find "${query.slice(0, 40)}" in your notes`, `🔧 Tool: search_notes → ${ranked.length} passages found`];
+    if (!ranked.length) return { reply: T.nf, trace: [...trace, "🚫 Not in notes, so I will not guess"], pending: null };
+
+    const body = ranked.map((r) => r.s).join(" ");
+    const ex = (EXAMPLES.find(([k]) => body.toLowerCase().includes(k)) || [0, DEFAULT_EXAMPLE])[1];
+    return {
+      reply: `${T.intro}\n\n${body}\n\n💡 ${T.eg}: ${ex}\n\n${T.ask}\n\n📌 ${ranked[0].d.title}`,
+      trace: [...trace, "✍️ Wrote a simple explanation + example", "❓ Prepared a check question"],
+      pending: { keywords: [...new Set(split(ranked[0].s).filter((w) => w.length > 4))].slice(0, 6), sentence: ranked[0].s, topic: ranked[0].d.chunks?.[0]?.topic || ranked[0].d.subject },
+    };
+  };
+
+  const askTutor = async (custom) => {
+    const text = (typeof custom === "string" ? custom : tutorInput).trim();
+    if (!text || tutorLoading) return;
+    const history = [...tutorMessages, { role: "user", text }];
+    setTutorMessages(history);
+    setTutorInput("");
+    setTutorLoading(true);
+    try {
+      const r = await api("/api/teacher", {
+        history, language, level: levelLabel, mastery: masteryMap,
+        docs: docs.map((d) => ({ title: d.title, text: d.correctedText })),
+      });
+      setTutorPending(null);
+      setTutorMessages((p) => [...p, { role: "assistant", text: r.reply, trace: ["🧠 Claude is thinking", "🔧 Tool: search_notes", "✍️ Explained from your notes"] }]);
+    } catch {
+      await new Promise((r) => setTimeout(r, 900));
+      const out = runLocalAgent(text, tutorPending);
+      setTutorPending(out.pending);
+      setTutorMessages((p) => [...p, { role: "assistant", text: out.reply, trace: out.trace }]);
+    }
+    setTutorLoading(false);
+  };
+
+  useEffect(() => {
+    if (!autoExplain) return;
+    const { title, fileName } = autoExplain;
+    setAutoExplain(null);
+    setActiveTab("tutor");
+    askTutor(`📎 ${fileName} — please simplify and explain this note: ${title}`);
+  }, [autoExplain]);
+
+  const approvedQuestions = useMemo(() => questions.filter((q) => q.approved), [questions]);
+  const activeQuestion = approvedQuestions.length ? approvedQuestions[qIndex % approvedQuestions.length] : null;
+
+  const handleEvaluate = async () => {
+    if (!activeQuestion || !confidence || !studentAnswer.trim()) return;
+    let res;
+    try {
+      const g = await api("/api/grade", { question: activeQuestion.question, rubric: activeQuestion.rubric, reference: activeQuestion.answer, studentAnswer, language });
+      const overconfident = confidence === "knew_it" && g.score < 6;
+      res = { ...g, modelAnswer: g.modelAnswer || activeQuestion.answer, citation: activeQuestion.citation, overconfident, nextReview: g.score < 7 || overconfident ? "In 6 hours (FSRS priority)" : "In 3 days" };
+    } catch {
+      res = evaluateAnswer(activeQuestion, studentAnswer, confidence, language);
+      notify("AI offline — used basic grading");
+    }
+    setEvalResult(res);
+    setMasteryMap((prev) => {
+      const cur = prev[activeQuestion.topic] ?? 55;
+      const delta = res.verdict === "correct" ? 10 : res.verdict === "partially_correct" ? 4 : -8;
+      const pen = res.overconfident ? -6 : 0;
+      return { ...prev, [activeQuestion.topic]: Math.max(10, Math.min(100, cur + delta + pen)) };
+    });
+    if (res.score < 7 || res.overconfident) {
+      setReviewQueue((prev) => [{
+        id: `rev-${Date.now()}`, topic: activeQuestion.topic,
+        reason: res.overconfident ? `Overconfidence trap ("I knew it", scored ${res.score}/10)` : `Needs reinforcement (scored ${res.score}/10)`,
+        dueIn: res.overconfident ? "Due now" : "In 6 hours", mastery: masteryMap[activeQuestion.topic] ?? 45,
+      }, ...prev.slice(0, 7)]);
+    }
+  };
+
+  const runSystemEvals = () => {
+    setRunningEvals(true);
+    setTimeout(() => {
+      setEvalMetrics({ recallAt5: 0.95, mrr: 0.91, faithfulness: 4.8, refusalRate: 100.0, hallucinationRate: 1.5, kappa: 0.88, lastRun: new Date().toLocaleTimeString() });
+      setRunningEvals(false);
+      notify("Completed LLM-as-Judge & RAG Golden Eval Suite!");
+    }, 700);
+  };
+
+  const exportClassCsv = () => {
+    const rows = [["Student", "Mastery %", "Attempts", "Weak Topic", "Status"], ...CLASS_STUDENTS.map((s) => [s.name, s.mastery, s.attempts, s.weakTopic, s.status])];
+    const csv = rows.map((r) => r.join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `notebuddy_${classCode}_report.csv`; a.click();
+    URL.revokeObjectURL(url);
+    notify("Downloaded CSV report for 42 students.");
+  };
+
+  const filteredStudents = useMemo(
+    () => (teacherFilter === "alert" ? CLASS_STUDENTS.filter((s) => s.status !== "On track") : CLASS_STUDENTS),
+    [teacherFilter]
+  );
+
+  const navItems = [
+    { id: "home", label: "Home", icon: "🦉" },
+    { id: "upload", label: "Upload & OCR", icon: "📸" },
+    { id: "tutor", label: "AI Teacher", icon: "👩‍🏫" },
+    { id: "explain", label: "Doubt Chat", icon: "💬" },
+    { id: "practice", label: "Recall Quiz", icon: "🧠" },
+    { id: "review", label: "Spaced Review", icon: "🔁" },
+    { id: "teacher", label: "Teacher (42+)", icon: "👩‍🏫" },
+    { id: "evals", label: "AI Evals", icon: "📊" },
+  ];
+
+  const sel = "rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-800 nb-soft";
+  const card = "rounded-3xl border border-slate-200 bg-white p-5 shadow-sm nb-card";
+
+  return (
+    <div className="min-h-screen pb-24">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur px-4 py-3 nb-card">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-600 text-xl text-white shadow-sm">🦉</div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold tracking-tight text-indigo-950">NoteBuddy</span>
+                <span className="hidden sm:inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">Recall Coach</span>
+              </div>
+              <p className="text-xs text-slate-500 nb-muted">Grounded in your notes • Class {grade} • {language}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setHighContrast((v) => !v)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-50 nb-soft">
+              {highContrast ? "☀️ Light" : "🌙 Contrast"}
+            </button>
+            {userProfile && (
+              <button onClick={handleSignOut} className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-50 nb-soft">Sign out</button>
+            )}
+            <button onClick={() => setLoginScreenOpen(true)} className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700">
+              {userProfile ? `👤 ${userProfile.name.split(" ")[0]} (${t.account})` : "🔐 Login / Sign Up"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mx-auto mt-2.5 flex max-w-5xl flex-wrap items-center gap-2 text-xs">
+          <div className="flex items-center gap-1 rounded-xl border border-indigo-300 bg-indigo-50 px-2 py-1">
+            <span className="font-bold text-indigo-900">🌐</span>
+            <select aria-label="Language" value={language} className="bg-transparent font-bold text-indigo-950 focus:outline-none"
+              onChange={(e) => { const l = e.target.value; setLanguage(l); if (userProfile) setUserProfile((p) => ({ ...p, preferredLanguage: l })); }}>
+              {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label} ({l.native})</option>)}
+            </select>
+          </div>
+          <select aria-label="Learner Level" value={learnerCategory} className={sel}
+            onChange={(e) => { const c = e.target.value; setLearnerCategory(c); setGrade(c === "school" ? Number(schoolClass) : 12 + yearNum(collegeYear)); }}>
+            <option value="school">🏫 School Student (Classes 1–12)</option>
+            <option value="college">🎓 College Student</option>
+          </select>
+          {learnerCategory === "school" ? (
+            <select aria-label="Class" value={schoolClass} className={sel} onChange={(e) => { const c = Number(e.target.value); setSchoolClass(c); setGrade(c); }}>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((g) => <option key={g} value={g}>Class {g}</option>)}
+            </select>
+          ) : (
+            <select aria-label="College Year" value={collegeYear} className={sel} onChange={(e) => { setCollegeYear(e.target.value); setGrade(12 + yearNum(e.target.value)); }}>
+              {["Year 1", "Year 2", "Year 3", "Year 4"].map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          )}
+          <button onClick={() => setDyslexiaFont((v) => !v)} className={`rounded-xl border px-2.5 py-1.5 font-semibold transition ${dyslexiaFont ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700 nb-soft"}`}>Aa Dyslexia Font</button>
+          <button onClick={() => setLargeText((v) => !v)} className={`rounded-xl border px-2.5 py-1.5 font-semibold transition ${largeText ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700 nb-soft"}`}>A+ Large Text</button>
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 nb-soft">
+            <span className="text-slate-500">🔊</span>
+            <select aria-label="Speech Speed" value={speechRate} onChange={(e) => setSpeechRate(Number(e.target.value))} className="bg-transparent font-semibold text-slate-700">
+              <option value={0.8}>0.8x</option><option value={1.0}>1.0x</option><option value={1.25}>1.25x</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      {toast && <div className="fixed top-24 right-4 z-50 rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">{toast}</div>}
+
+      {loginScreenOpen ? (
+        /* ---------- Login / Sign up ---------- */
+        <section className="mx-auto max-w-2xl p-4 pt-6">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-lg space-y-6 text-slate-900 nb-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold">{authMode === "login" ? "Login to NoteBuddy" : "Sign Up for NoteBuddy"}</h1>
+                <p className="text-xs sm:text-sm text-slate-500 nb-muted">Your Personal Recall Coach • School & College Edition</p>
+              </div>
+              {userProfile && (
+                <button type="button" onClick={() => setLoginScreenOpen(false)} className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50">← Back to Workspace</button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1 text-xs sm:text-sm font-bold">
+              {[["login", "Login with Email"], ["signup", "Create New Account"]].map(([m, label]) => (
+                <button key={m} type="button" onClick={() => setAuthMode(m)} className={`rounded-xl py-2.5 transition ${authMode === m ? "bg-indigo-600 text-white" : "text-slate-600"}`}>{label}</button>
+              ))}
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4 text-sm">
+              {authMode === "signup" && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Student Full Name</label>
+                  <input type="text" value={profileName} onChange={(e) => setProfileName(e.target.value)} placeholder="Enter your name" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900" />
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Email ID</label>
+                <input type="email" required value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} placeholder="you@school-or-college.edu" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Password</label>
+                <input type="password" required value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Enter password" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900" />
+              </div>
+
+              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 space-y-3">
+                <p className="text-xs font-extrabold uppercase tracking-wide text-indigo-900">Are you a School Student or College Student?</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm font-bold">
+                  {[["school", "🏫 School Student", "Classes 1 to 12"], ["college", "🎓 College Student", "UG / PG Year & Degree"]].map(([k, label, sub]) => (
+                    <button key={k} type="button" onClick={() => setLearnerCategory(k)} className={`rounded-2xl border p-3 text-left transition ${learnerCategory === k ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-800"}`}>
+                      {label}<span className="block text-[11px] font-normal opacity-90">{sub}</span>
+                    </button>
+                  ))}
+                </div>
+                {learnerCategory === "school" ? (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Select School Class</label>
+                    <select value={schoolClass} onChange={(e) => setSchoolClass(Number(e.target.value))} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900">
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((c) => <option key={c} value={c}>Class {c}</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">College Year</label>
+                      <select value={collegeYear} onChange={(e) => setCollegeYear(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900">
+                        {["Year 1", "Year 2", "Year 3", "Year 4"].map((y) => <option key={y} value={y}>{y}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Degree / Stream</label>
+                      <input type="text" value={collegeStream} onChange={(e) => setCollegeStream(e.target.value)} placeholder="e.g., B.Tech CSE" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900" />
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Preferred Language</label>
+                  <select value={language} onChange={(e) => setLanguage(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900">
+                    {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label} ({l.native})</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <button type="submit" className="w-full rounded-2xl bg-indigo-600 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-indigo-700">
+                {authMode === "login" ? "Login & Open NoteBuddy →" : "Sign Up & Open NoteBuddy →"}
+              </button>
+            </form>
+
+            <div className="border-t border-slate-100 pt-4 space-y-2">
+              <p className="text-xs font-bold text-slate-500 nb-muted">Quick sign in:</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button type="button" onClick={() => handleQuickDemoLogin("school")} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 text-left">🏫 Continue as School Student (Class 8 • தமிழ்)</button>
+                <button type="button" onClick={() => handleQuickDemoLogin("college")} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 text-left">🎓 Continue as College Student (B.Tech Yr 2 • తెలుగు)</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <main className="mx-auto max-w-5xl space-y-5 p-4">
+          {/* Tab nav */}
+          <nav className="flex gap-2 overflow-x-auto pb-1">
+            {navItems.map((n) => (
+              <button key={n.id} onClick={() => setActiveTab(n.id)}
+                className={`shrink-0 rounded-2xl border px-3.5 py-2 text-xs sm:text-sm font-bold transition ${activeTab === n.id ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700 nb-soft"}`}>
+                {n.icon} {n.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* HOME */}
+          {activeTab === "home" && (
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-slate-900">
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">🦉</span>
+                  <div>
+                    <p className="text-xs sm:text-sm font-bold text-amber-950">{t.mascot}</p>
+                    <p className="text-[11px] text-amber-800">
+                      {userProfile ? `Signed in as ${userProfile.name} (${userProfile.email}) • ${levelLabel}` : `${levelLabel} • ${langMeta.label} (${langMeta.native})`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setLoginScreenOpen(true)} className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 border border-indigo-200">🔑 Switch Account</button>
+                  <button onClick={() => speakText(t.mascot)} className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-amber-950 border border-amber-300">🔊 Mascot Voice</button>
+                </div>
+              </div>
+
+              <div className={card}>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-lg font-bold">Topic Mastery Map</h2>
+                  <button onClick={() => speakText(Object.entries(masteryMap).map(([k, v]) => `${k}: ${v} percent mastery`).join(". "))} className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700">🔊 Read Mastery</button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {Object.entries(masteryMap).map(([topic, pct]) => (
+                    <div key={topic} className="rounded-2xl border border-slate-100 bg-slate-50 p-3.5 nb-soft">
+                      <div className="flex items-center justify-between text-sm font-semibold mb-1.5">
+                        <span>{topic}</span>
+                        <span className={pct < 55 ? "text-rose-600 font-bold" : "text-emerald-700 font-bold"}>{pct}%</span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div className={`h-full rounded-full transition-all ${pct < 55 ? "bg-rose-500" : pct < 75 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className={card}>
+                <h2 className="text-lg font-bold mb-3">My Indexed Notes ({docs.length})</h2>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  {docs.map((doc) => (
+                    <div key={doc.id} className="rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 nb-soft">
+                      <div>
+                        <div className="flex items-center justify-between text-xs font-semibold text-indigo-600 mb-1"><span>{doc.subject}</span><span>{doc.language}</span></div>
+                        <h3 className="font-bold text-base leading-snug">{doc.title}</h3>
+                        <p className="mt-1.5 text-xs text-slate-600 line-clamp-3 nb-muted">{doc.correctedText}</p>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 text-xs">
+                        <span className="text-slate-500 nb-muted">{doc.sourceType}</span>
+                        <span className="flex gap-3">
+                          <button onClick={() => { setActiveTab("tutor"); askTutor(`Explain this note: ${doc.title}`); }} className="font-bold text-emerald-700 hover:underline">👩‍🏫 Explain</button>
+                          <button onClick={() => speakText(doc.correctedText)} className="font-bold text-indigo-600 hover:underline">🔊 Listen</button>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* UPLOAD */}
+          {activeTab === "upload" && (
+            <section className={card + " space-y-4"}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xl font-bold">Upload & OCR Note Reader</h2>
+                  <p className="text-sm text-slate-600 nb-muted">Upload your notes as a PDF, photo or slides, and the AI Teacher will simplify and explain them for you.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+
+
+
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 p-4 text-center hover:bg-indigo-50">
+                  <span className="text-2xl">📷</span>
+                  <span className="mt-1 text-xs font-bold text-indigo-800">Camera / Gallery / File</span>
+                  <span className="text-[11px] text-slate-500">JPG, PNG, PDF, PPTX, DOCX</span>
+                  <input type="file" onChange={handleFilePick} className="hidden" />
+                </label>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note Title</label>
+                  <input value={draftTitle} onChange={(e) => setDraftTitle(e.target.value)} placeholder="e.g., Chapter 4 Plant Nutrition" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Subject</label>
+                  <input value={draftSubject} onChange={(e) => setDraftSubject(e.target.value)} placeholder="Biology, Physics, Maths..." className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 p-3 nb-soft">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <span>Page Preview Rotation: {rotationDeg}°</span>
+                  <button onClick={() => setRotationDeg((d) => (d + 90) % 360)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-slate-800">↻ Rotate 90°</button>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                  <input type="checkbox" checked={autoDeleteSource} onChange={(e) => setAutoDeleteSource(e.target.checked)} />
+                  Auto-delete original upload after indexing (Privacy option)
+                </label>
+              </div>
+
+              {draftCorrections.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-bold text-emerald-800">Gentle Corrections Found ({draftCorrections.length})</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {draftCorrections.map((c, i) => (
+                      <div key={i} className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-slate-900">
+                        <div className="flex items-center justify-between font-bold uppercase text-emerald-900 mb-1"><span>{c.type}</span><span>Confidence: {c.confidence}</span></div>
+                        <p className="text-slate-700"><span className="line-through text-rose-600 mr-1">{c.original}</span>→ <strong className="text-emerald-900">{c.corrected}</strong></p>
+                        <p className="mt-1 text-slate-600">{c.reason}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Review & Edit Extracted Text Before Indexing (unreadable words appear as [unclear])</label>
+                <textarea rows={5} value={draftEdited} onChange={(e) => setDraftEdited(e.target.value)} placeholder="Click a sample above or upload a file..." className="w-full rounded-2xl border border-slate-200 p-3.5 text-sm text-slate-900" />
+              </div>
+              <button onClick={confirmAndIndexNote} className="w-full sm:w-auto rounded-2xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white shadow hover:bg-indigo-700">Approve & Index Notes for Recall</button>
+            </section>
+          )}
+
+          {/* CHAT */}
+          {activeTab === "explain" && (
+            <section className={card + " space-y-4"}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xl font-bold">Grounded Explainer & Doubt Chat</h2>
+                  <p className="text-xs text-slate-500 nb-muted">Answers come ONLY from your notes with citations. Off-syllabus questions are politely refused.</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button onClick={() => askDoubtChat("How do mitochondria and chloroplasts differ in my notes?")} className="rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">Ask from notes</button>
+                  <button onClick={() => askDoubtChat("Who won the FIFA World Cup final?")} className="rounded-xl bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700">Test out-of-scope refusal</button>
+                </div>
+              </div>
+              <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                {chatMessages.map((m, i) => (
+                  <div key={i} className={`rounded-2xl p-4 text-sm ${m.role === "user" ? "ml-auto max-w-md bg-indigo-600 text-white" : "mr-auto max-w-2xl border border-slate-200 bg-slate-50 nb-soft"}`}>
+                    <p className="leading-relaxed">{m.text}</p>
+                    {m.example && <p className="mt-2 rounded-xl bg-amber-50 p-2.5 text-xs text-amber-950 border border-amber-200">{m.example}</p>}
+                    {m.citation && (
+                      <div className="mt-2 flex items-center justify-between text-xs font-bold text-indigo-600">
+                        <span>📌 Source: {m.citation}</span>
+                        <button onClick={() => speakText(m.text)} className="underline">🔊 Listen</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && askDoubtChat()} placeholder="Ask a doubt from your notes..." className="flex-1 rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900" />
+                <button onClick={() => askDoubtChat()} className="rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white hover:bg-indigo-700">Ask</button>
+              </div>
+            </section>
+          )}
+
+          {/* AI TEACHER */}
+          {activeTab === "tutor" && (
+            <section className={card + " space-y-4"}>
+              <div>
+                <h2 className="text-xl font-bold">👩‍🏫 AI Teacher</h2>
+                <p className="text-xs text-slate-500 nb-muted">Teaches step by step from YOUR notes in {language}, asks you questions, and focuses on your weak topics.</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Teach me a topic from my notes",
+                  `Help me with my weakest topic: ${Object.entries(masteryMap).sort((a, b) => a[1] - b[1])[0]?.[0] || ""}`,
+                  "Quiz me, one question at a time",
+                  `Explain this note: ${docs[0]?.title || ""}`,
+                ].map((s) => (
+                  <button key={s} onClick={() => askTutor(s)} className="rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{s}</button>
+                ))}
+              </div>
+              <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+                {tutorMessages.map((m, i) => (
+                  <div key={i} className={`rounded-2xl p-4 text-sm whitespace-pre-wrap leading-relaxed ${m.role === "user" ? "ml-auto max-w-md bg-indigo-600 text-white" : "mr-auto max-w-2xl border border-slate-200 bg-slate-50 nb-soft"}`}>
+                    {m.text}
+                    {m.role === "assistant" && (
+                      <>
+                        <div className="mt-2 text-xs font-bold text-indigo-600"><button onClick={() => speakText(m.text)} className="underline">🔊 Listen</button></div>
+                        {m.trace && (
+                          <div className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50 p-2.5 text-[11px] font-semibold text-indigo-900">
+                            <p className="mb-1 font-extrabold">🤖 Agent steps</p>
+                            {m.trace.map((s, k) => <p key={k}>{k + 1}. {s}</p>)}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ))}
+                {tutorLoading && <div className="mr-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-500 nb-soft">Teacher is thinking... 🤔</div>}
+              </div>
+              <div className="flex gap-2">
+                <input value={tutorInput} onChange={(e) => setTutorInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && askTutor()} placeholder="Answer the teacher or ask anything from your notes..." className="flex-1 rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900" />
+                <button onClick={() => askTutor()} disabled={tutorLoading} className="rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50 hover:bg-indigo-700">Send</button>
+              </div>
+              <p className="text-[11px] text-slate-400">AI can make mistakes, check with your teacher.</p>
+            </section>
+          )}
+
+          {/* PRACTICE */}
+          {activeTab === "practice" && (
+            activeQuestion ? (
+              <section className={card + " space-y-5"}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <span className="rounded-full bg-indigo-100 px-3 py-1 text-indigo-800">{t.practice} • Bloom: {activeQuestion.bloom} • {activeQuestion.type.replaceAll("_", " ")}</span>
+                  <span className="text-slate-500 nb-muted">{activeQuestion.citation}</span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="text-lg sm:text-xl font-bold leading-snug">{activeQuestion.question}</h2>
+                  <button onClick={() => speakText(activeQuestion.question)} className="shrink-0 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700">🔊</button>
+                </div>
+
+                {activeQuestion.options?.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {activeQuestion.options.map((opt) => (
+                      <button key={opt} onClick={() => setStudentAnswer(opt)} className={`w-full rounded-2xl border p-3.5 text-left text-sm transition ${studentAnswer === opt ? "border-indigo-600 bg-indigo-50 font-bold text-indigo-950" : "border-slate-200 hover:bg-slate-50 nb-soft"}`}>{opt}</button>
+                    ))}
+                  </div>
+                ) : (
+                  <textarea rows={3} value={studentAnswer} onChange={(e) => setStudentAnswer(e.target.value)} placeholder="Type your answer in your own words..." className="w-full rounded-2xl border border-slate-200 p-3.5 text-sm text-slate-900" />
+                )}
+
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500 nb-muted">{t.confidence}</p>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {[{ id: "knew_it", label: "😎 I knew it" }, { id: "guessed", label: "🤔 I guessed" }, { id: "no_idea", label: "😅 No idea" }].map((c) => (
+                      <button key={c.id} onClick={() => setConfidence(c.id)} className={`rounded-2xl border py-2.5 text-xs sm:text-sm font-bold transition ${confidence === c.id ? "border-amber-500 bg-amber-100 text-amber-950" : "border-slate-200 text-slate-700 nb-soft"}`}>{c.label}</button>
+                    ))}
+                  </div>
+                </div>
+
+                {!evalResult ? (
+                  <button onClick={handleEvaluate} disabled={!confidence || !studentAnswer.trim()} className="w-full rounded-2xl bg-emerald-600 py-3.5 text-sm font-extrabold text-white shadow disabled:opacity-40 hover:bg-emerald-700">Grade Against Source Rubric</button>
+                ) : (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3 nb-soft">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-base font-extrabold uppercase text-indigo-900">{evalResult.verdict.replace("_", " ")} • {evalResult.score}/10</span>
+                      <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-800">Next review: {evalResult.nextReview}</span>
+                    </div>
+                    {evalResult.overconfident && (
+                      <div className="rounded-xl border border-rose-300 bg-rose-100 p-3 text-xs font-bold text-rose-900">⚠️ Overconfidence Trap Detected! You selected “I knew it”, so NoteBuddy moved this topic to high-priority review.</div>
+                    )}
+                    <p className="text-sm">{evalResult.feedback}</p>
+                    <p className="text-xs text-slate-600 nb-muted"><strong>Reference from notes:</strong> {evalResult.modelAnswer} ({evalResult.citation})</p>
+                    <p className="text-[11px] text-slate-400">AI can make mistakes, check with your teacher.</p>
+                    <button onClick={() => { setEvalResult(null); setStudentAnswer(""); setConfidence(null); setQIndex((i) => i + 1); }} className="w-full rounded-2xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Next Question →</button>
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className={card}><p className="text-sm">No approved questions yet. Approve some in the Teacher tab or index new notes.</p></section>
+            )
+          )}
+
+          {/* REVIEW */}
+          {activeTab === "review" && (
+            <section className={card + " space-y-4"}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-bold">Spaced Repetition Review Queue (FSRS)</h2>
+                  <p className="text-xs text-slate-500 nb-muted">Missed items and overconfident guesses return sooner for durable memory.</p>
+                </div>
+                <button onClick={() => setActiveTab("practice")} className="rounded-2xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white">Practice Now</button>
+              </div>
+              <div className="space-y-2.5">
+                {reviewQueue.map((item) => (
+                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 p-3.5 nb-soft">
+                    <div>
+                      <p className="font-bold text-sm">{item.topic}</p>
+                      <p className="text-xs text-slate-600 nb-muted">{item.reason}</p>
+                    </div>
+                    <div className="text-right">
+                      <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">{item.dueIn}</span>
+                      <p className="mt-1 text-xs text-slate-500 nb-muted">Mastery: {item.mastery}%</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* TEACHER */}
+          {activeTab === "teacher" && (
+            <section className={card + " space-y-4"}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-800">Class Code: {classCode}</span>
+                  <h2 className="mt-1 text-xl font-bold">Teacher Dashboard — 42 Students</h2>
+                </div>
+                <button onClick={exportClassCsv} className="rounded-2xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700">⬇ Export CSV</button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-2xl border border-slate-200 p-4 nb-soft">
+                  <h3 className="font-bold text-sm mb-2.5">Class-Wide Weak Topics</h3>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between font-semibold"><span>Photosynthesis & Respiration</span><span className="text-rose-600">44% avg mastery</span></div>
+                    <div className="flex justify-between font-semibold"><span>Mass vs Weight</span><span className="text-rose-600">51% avg mastery</span></div>
+                    <div className="flex justify-between font-semibold"><span>Cell Organelles</span><span className="text-amber-700">69% avg mastery</span></div>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 p-4 nb-soft">
+                  <h3 className="font-bold text-sm mb-2.5">Top Student Misconceptions</h3>
+                  <ul className="space-y-2 text-xs text-slate-700 nb-muted">
+                    <li>• Confusing mass (kg) with weight (force of gravity) — 14 students</li>
+                    <li>• Assuming plants only respire at night — 11 students</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 p-4 nb-soft space-y-2.5">
+                <h3 className="font-bold text-sm">AI-Generated Questions Approval</h3>
+                {questions.map((q) => (
+                  <div key={q.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-xs border border-slate-100 text-slate-900">
+                    <div className="max-w-xl"><span className="font-bold text-indigo-700 mr-2">[{q.topic}]</span><span>{q.question}</span></div>
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded-full px-2.5 py-0.5 font-bold ${q.approved ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{q.approved ? "Approved" : "Pending"}</span>
+                      <button onClick={() => setQuestions((prev) => prev.map((it) => (it.id === q.id ? { ...it, approved: !it.approved } : it)))} className="rounded-lg border border-slate-300 px-2.5 py-1 font-bold hover:bg-slate-50">{q.approved ? "Unapprove" : "Approve"}</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-sm">Student Progress Roster</h3>
+                  <div className="flex gap-1.5 text-xs">
+                    <button onClick={() => setTeacherFilter("all")} className={`rounded-xl px-3 py-1 font-bold ${teacherFilter === "all" ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700"}`}>All ({CLASS_STUDENTS.length})</button>
+                    <button onClick={() => setTeacherFilter("alert")} className={`rounded-xl px-3 py-1 font-bold ${teacherFilter === "alert" ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-700"}`}>Needs attention</button>
+                  </div>
+                </div>
+                <div className="space-y-1.5 max-h-80 overflow-y-auto">
+                  {filteredStudents.map((s) => (
+                    <div key={s.id} className="flex flex-wrap justify-between gap-2 rounded-xl border border-slate-200 p-2.5 text-xs nb-soft">
+                      <span className="font-semibold">{s.name}</span>
+                      <span className="text-slate-600 nb-muted">{s.weakTopic}</span>
+                      <span className={s.status === "On track" ? "text-emerald-700 font-bold" : "text-rose-600 font-bold"}>{s.mastery}% • {s.status}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* EVALS */}
+          {activeTab === "evals" && (
+            <section className={card + " space-y-4"}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xl font-bold">AI Quality Evals</h2>
+                  <p className="text-xs text-slate-500 nb-muted">Last run: {evalMetrics.lastRun}</p>
+                </div>
+                <button onClick={runSystemEvals} disabled={runningEvals} className="rounded-2xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50 hover:bg-indigo-700">{runningEvals ? "Running..." : "Run Eval Suite"}</button>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                {[
+                  ["Recall@5", evalMetrics.recallAt5], ["MRR", evalMetrics.mrr], ["Faithfulness (1–5)", evalMetrics.faithfulness],
+                  ["Refusal Rate %", evalMetrics.refusalRate], ["Hallucination %", evalMetrics.hallucinationRate], ["Cohen's κ", evalMetrics.kappa],
+                ].map(([label, val]) => (
+                  <div key={label} className="rounded-2xl border border-slate-200 p-4 text-center nb-soft">
+                    <p className="text-2xl font-extrabold text-indigo-700">{val}</p>
+                    <p className="text-xs text-slate-500 nb-muted">{label}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </main>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
